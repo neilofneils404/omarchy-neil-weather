@@ -15,8 +15,12 @@ BarWidget {
     if ("hostWidget" in target) target.hostWidget = root
   }
 
-  function refresh() {
+  function refreshLocal() {
     if (panelLoader.item && panelLoader.item.refresh) panelLoader.item.refresh(true)
+  }
+
+  function refresh() {
+    broadcast("refreshLocal")
   }
 
   function togglePanel() {
@@ -46,6 +50,9 @@ BarWidget {
     if (panelLoader.item) panelLoader.item.closeForPopoutSwitch()
   }
 
+  readonly property real openPanelIndicatorWidth: button.labelWidth
+  readonly property real openPanelIndicatorHeight: Math.max(Style.space(10), Math.round(Style.bar.iconSlot * 0.55))
+
   visible: true
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -68,7 +75,7 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: panelLoader.item ? panelLoader.item.label : ""
+    text: panelLoader.item ? (root.vertical ? panelLoader.item.verticalLabel : panelLoader.item.label) : ""
     // A saved forecast reads as dimmed; the tooltip says why.
     dimmed: panelLoader.item ? panelLoader.item.stale === true : false
     // An active warning takes the bar's urgent color.

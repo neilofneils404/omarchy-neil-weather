@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.2 — 2026-11-28
+
+- Support vertical Omarchy bars with stacked bar labels, and broadcast manual refreshes across monitors.
+- Fix backend timestamp handling for Python 3.9–3.10 NWS observations, date-only or offset-aware hourly/minutely entries, cold-weather and future-slot rain nowcasts, alert expiry/sorting/CRLF unwrapping, clock skew, and atomic state writes.
+- Fix display-logic edge cases for empty values, negative wind bearings, sub-centimeter snow amounts, poor AQI labels, and malformed alert deadlines.
+- Fix alert-index clamping when alerts expire, queued forced refreshes, IPC `open()` state reset, empty-state display, right-column text overlap, custom font-size layout clipping, and keyboard scrolling (`Up`/`Down`/`J`/`K`), day jumps (`1`–`6`), and alert cycling (`[` / `]`).
+
 ## 1.4.1 — 2026-11-06
 
 - Fix theme colors on Qt 6.12 by qualifying the Omarchy Color singleton.

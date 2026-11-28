@@ -7,7 +7,7 @@ var METRIC_SYSTEM = 0
 var IMPERIAL_US_SYSTEM = 1
 
 function number(v) {
-  return v !== null && v !== undefined && typeof v !== "boolean" && isFinite(v)
+  return typeof v === "number" && isFinite(v)
 }
 
 function normalized(value) {
@@ -54,7 +54,7 @@ function speed(v, unit) {
 }
 
 function compass(degrees) {
-  return number(degrees) ? ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(degrees / 45) % 8] : ""
+  return number(degrees) ? ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][((Math.round(degrees / 45) % 8) + 8) % 8] : ""
 }
 
 // Gusts are in the same unit as the wind above them, so it is left off to
@@ -166,9 +166,9 @@ function amount(day, fahrenheit) {
   if (!number(v) || v < (snow ? 1 : .1)) return ""
   if (fahrenheit) {
     var inches = v / 25.4
-    return (inches < .05 ? "<0.1" : inches < 10 ? inches.toFixed(1) : Math.round(inches)) + " in"
+    return (inches < .05 ? "<0.1" : inches < 9.95 ? inches.toFixed(1) : Math.round(inches)) + " in"
   }
-  if (snow) return Math.max(1, Math.round(v / 10)) + " cm"
+  if (snow) return (v < 10 ? "<1" : Math.round(v / 10)) + " cm"
   return (v < 1 ? "<1" : Math.round(v)) + " mm"
 }
 
@@ -204,13 +204,15 @@ function air(reading, timezone) {
     : [[50, "Good"], [100, "Moderate"], [150, "Sensitive groups"], [200, "Unhealthy"], [300, "Very unhealthy"], [Infinity, "Hazardous"]]
   var level = ""
   for (var i = 0; i < levels.length && !level; i++) if (v <= levels[i][0]) level = levels[i][1]
+  var poor = european ? v > 60 : v > 100
   var pollen = pollenNote(reading.pollen)
   return {
     value: String(v),
     level: level,
-    detail: pollen || level,
+    // Do not hide a poor air-quality level behind a pollen note.
+    detail: poor ? level : (pollen || level),
     // Past "Moderate", where some people should take care.
-    poor: european ? v > 60 : v > 100
+    poor: poor
   }
 }
 
@@ -257,9 +259,17 @@ var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 // "until 6:00 PM", or "until Sat 6:00 PM" when it is not today.
 function alertUntil(alert, localDate, twelveHour) {
   if (!alert || !alert.until) return ""
-  var date = alert.until.slice(0, 10)
-  var day = date === localDate ? "" : WEEKDAYS[new Date(date + "T12:00:00").getDay()] + " "
-  return "until " + day + clock(alert.until, twelveHour)
+  var time = clock(alert.until, twelveHour)
+  if (time === "—") return ""
+  var date = String(alert.until).slice(0, 10)
+  var day = ""
+  if (date !== localDate) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+    if (!m) return ""
+    var weekday = WEEKDAYS[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()]
+    if (weekday) day = weekday + " "
+  }
+  return "until " + day + time
 }
 
 function inDays(n) {

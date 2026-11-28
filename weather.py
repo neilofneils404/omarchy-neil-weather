@@ -29,16 +29,24 @@ OBSERVE_ERRORS = FETCH_ERRORS + (IndexError, AttributeError, OverflowError)
 def number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
+def local_time(text):
+    # Open-Meteo local timestamps are naive ISO "YYYY-MM-DDTHH:MM" strings.
+    # Reject date-only values (accepted by fromisoformat in Python 3.11+) and
+    # offset-aware stamps so downstream slicing and comparisons cannot crash.
+    if not isinstance(text, str) or len(text) < 16 or text[10] != 'T':
+        return None
+    try:
+        stamp = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo is None else None
+
 def clean_hours(rows):
     # Hourly detail is optional: anything malformed is dropped, never fatal,
     # so a bad hourly block cannot cost the user their daily forecast.
     hours = []
     for row in rows if isinstance(rows, list) else []:
-        if not isinstance(row, dict) or not isinstance(row.get('time'), str):
-            continue
-        try:
-            dt.datetime.fromisoformat(row['time'])
-        except ValueError:
+        if not isinstance(row, dict) or local_time(row.get('time')) is None:
             continue
         if number(row.get('temperature_2m')) and number(row.get('weather_code')):
             hours.append({'time': row['time'], **{k: row.get(k) for k in HOURLY.split(',')}})
@@ -56,11 +64,7 @@ def clean_minutes(rows):
     # its time. Optional like the hours: a bad slot is dropped.
     slots = []
     for row in rows if isinstance(rows, list) else []:
-        if not isinstance(row, dict) or not isinstance(row.get('time'), str) or not number(row.get('precipitation')):
-            continue
-        try:
-            dt.datetime.fromisoformat(row['time'])
-        except ValueError:
+        if not isinstance(row, dict) or local_time(row.get('time')) is None or not number(row.get('precipitation')):
             continue
         slots.append({'time': row['time'], 'precipitation': row['precipitation']})
     return slots
@@ -76,14 +80,18 @@ def normalize(raw):
         raise ValueError('Invalid forecast structure')
     zone = ZoneInfo(raw['timezone'])
     daily, current = raw['daily'], raw['current']
+    if not isinstance(daily.get('time'), list):
+        raise ValueError('Invalid forecast structure')
     if not number(current.get('temperature_2m')):
         raise ValueError('Current temperature missing')
     days = []
     for i, date in enumerate(daily['time']):
+        if not isinstance(date, str):
+            raise ValueError('Invalid forecast date')
         dt.date.fromisoformat(date)
         day = {'date': date}
         for field in FIELDS.split(','):
-            values = daily.get(field, [])
+            values = daily.get(field) if isinstance(daily.get(field), list) else []
             day[field] = values[i] if i < len(values) else None
         if not all(number(day[k]) for k in ('temperature_2m_max', 'temperature_2m_min', 'weather_code')):
             raise ValueError('Incomplete daily forecast')
@@ -129,14 +137,14 @@ def observed_weather(reports, cold=False):
         freezing = 'freezing' in (kind, modifier) or kind.startswith('freezing')
         if 'thunder' in kind:
             found = (5, 2, 95, 'Thunderstorms')
-        elif kind == 'hail':
+        elif 'hail' in kind:
             found = (5, 1, 96, 'Hail')
         elif 'rain' in kind and freezing:
             found = (4, step, 67 if step else 66, 'freezing rain')
         elif kind == 'snow':
             found = (3, step, (86 if step == 2 else 85) if modifier == 'showers' else 71 + 2 * step, 'snow showers' if modifier == 'showers' else 'snow')
-        elif kind in ('ice_pellets', 'snow_pellets', 'snow_grains'):
-            found = (3, step, 77, 'sleet' if kind == 'ice_pellets' else kind.replace('_', ' '))
+        elif kind in ('ice_pellets', 'sleet', 'snow_pellets', 'snow_grains'):
+            found = (3, step, 77, 'sleet' if kind in ('ice_pellets', 'sleet') else kind.replace('_', ' '))
         elif 'rain' in kind:
             found = (2, step, (80 if modifier == 'showers' else 61 + step) + step, 'rain showers' if modifier == 'showers' else 'rain')
         elif 'drizzle' in kind:
@@ -205,22 +213,27 @@ def nowcast(cache, local, seen):
     wet = [s['precipitation'] >= WET for s in slots]
     def begins(i):
         return dt.datetime.fromisoformat(slots[i]['time']) - dt.timedelta(minutes=15)
-    if wet[0]:
+    # The first slot describes right now only if it covers the current quarter hour.
+    in_progress = (dt.datetime.fromisoformat(slots[0]['time']) - clock).total_seconds() <= 900
+    if in_progress and wet[0]:
         # One dry quarter hour is a lull, not the end.
         end = next((i for i in range(1, len(slots)) if not wet[i] and (i + 1 == len(slots) or not wet[i + 1])), None)
         state, at = ('easing', begins(end)) if end else ('continuing', dt.datetime.fromisoformat(slots[-1]['time']))
-        code = (seen or {}).get('code', (cache.get('current') or {}).get('weather_code'))
+        current = cache.get('current') or {}
+        code = (seen or {}).get('code', current.get('weather_code'))
+        if not seen and not is_snow(code) and code not in (56, 57, 66, 67) and number(current.get('temperature_2m')) and current['temperature_2m'] <= 0:
+            code = 71
     elif seen:
         # A station sees rain the model does not: it cannot say when it ends.
         return None
     else:
-        start = next((i for i in range(1, len(slots)) if wet[i]), None)
+        start = next((i for i in range(1 if in_progress else 0, len(slots)) if wet[i]), None)
         if start is None:
             return None
         state, at = 'starting', begins(start)
         hour = next((h for h in clean_hours(cache.get('hours')) if h['time'] == at.strftime('%Y-%m-%dT%H:00')), {})
         code = hour.get('weather_code')
-        if not is_snow(code) and number(hour.get('temperature_2m')) and hour['temperature_2m'] <= 0:
+        if not is_snow(code) and code not in (56, 57, 66, 67) and number(hour.get('temperature_2m')) and hour['temperature_2m'] <= 0:
             code = 71
     return {'state': state, 'at': at.strftime('%Y-%m-%dT%H:%M'), 'minutes': max(0, int((at - clock).total_seconds() // 60)), 'kind': 'snow' if is_snow(code) else 'rain'}
 
@@ -239,7 +252,7 @@ def active_alerts(cache, now, zone):
     out = []
     for alert in report.get('items', []) if isinstance(report, dict) and isinstance(report.get('items'), list) else []:
         try:
-            if alert.get('expires') and instant(alert['expires']) <= now:
+            if (alert.get('expires') and instant(alert['expires']) <= now) or (alert.get('ends') and instant(alert['ends']) <= now):
                 continue
             ends = alert.get('ends') or alert.get('expires')
             until = instant(ends).astimezone(zone).strftime('%Y-%m-%dT%H:%M') if ends else ''
@@ -295,9 +308,11 @@ def emit(report):
 
 def read_location():
     loc = json.loads(LOCATION.read_text())
+    if not isinstance(loc, dict) or isinstance(loc.get('latitude'), bool) or isinstance(loc.get('longitude'), bool):
+        raise ValueError('Invalid location coordinates')
     # Two decimals (about 1 km) is finer than the forecast grid, and keeps
     # the exact address out of the request.
-    lat, lon = round(float(loc['latitude']), 2), round(float(loc['longitude']), 2)
+    lat, lon = round(float(loc['latitude']), 2) + 0.0, round(float(loc['longitude']), 2) + 0.0
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         raise ValueError('Invalid location coordinates')
     return str(loc.get('name') or 'Local weather'), lat, lon
@@ -364,10 +379,13 @@ def nearby_stations(lat, lon):
     try:
         features = get_json('%s/points/%s,%s/stations' % (NWS, lat, lon), 8)['features']
     except urllib.error.HTTPError as error:
-        # Only "no data for this point" means outside coverage; any other
-        # failure is passing trouble, and is not remembered.
-        if error.code != 404 or 'InvalidPoint' not in str(json.loads(error.read(65536)).get('type')):
-            raise
+        try:
+            # Only "no data for this point" means outside coverage; any other
+            # failure is passing trouble, and is not remembered.
+            if error.code != 404 or 'InvalidPoint' not in str(json.loads(error.read(65536)).get('type')):
+                raise
+        finally:
+            error.close()
         features = []
     for feature in features:
         # One odd entry must not cost the rest of the list.
@@ -382,7 +400,7 @@ def nearby_stations(lat, lon):
         raise ValueError('Unreadable station list')
     found = [station for _, station in sorted(found, key=lambda pair: pair[0])[:2]]
     try:
-        path.write_text(json.dumps({'key': key, 'at': time.time(), 'stations': found}))
+        save(path, {'key': key, 'at': time.time(), 'stations': found})
     except OSError:
         pass
     return found
@@ -397,7 +415,7 @@ def observe(lat, lon, previous=None):
             try:
                 # The list is served fresher than .../observations/latest.
                 report = get_json('%s/stations/%s/observations?limit=1' % (NWS, station['id']), 8)['features'][0]['properties']
-                when = dt.datetime.fromisoformat(report['timestamp']).timestamp()
+                when = instant(report['timestamp']).timestamp()
                 air = (report.get('temperature') or {}).get('value')
             except OBSERVE_ERRORS:
                 continue
@@ -426,7 +444,8 @@ def alert_class(event):
 
 def unwrap(text, limit):
     # NWS hard-wraps its text at 69 columns; keep only the paragraph breaks.
-    paragraphs = [' '.join(p.split()) for p in str(text or '').split('\n\n')]
+    normalized = str(text or '').replace('\r\n', '\n').replace('\r', '\n')
+    paragraphs = [' '.join(p.split()) for p in normalized.split('\n\n')]
     text = '\n'.join(p for p in paragraphs if p)
     return text if len(text) <= limit else text[:limit].rsplit(' ', 1)[0] + '…'
 
@@ -456,9 +475,12 @@ def fetch_alerts(lat, lon):
     try:
         features = get_json('%s/alerts/active?point=%s,%s' % (NWS, lat, lon), 8)['features']
     except urllib.error.HTTPError as error:
-        if error.code == 400 and 'out of bounds' in str(json.loads(error.read(65536)).get('detail')):
-            return None
-        raise
+        try:
+            if error.code == 400 and 'out of bounds' in str(json.loads(error.read(65536)).get('detail')):
+                return None
+            raise
+        finally:
+            error.close()
     alerts, unreadable = [], 0
     for feature in features:
         try:
@@ -471,7 +493,7 @@ def fetch_alerts(lat, lon):
     if unreadable and not alerts:
         raise ValueError('Unreadable alerts')
     rank = {'warning': 2, 'watch': 1, 'advisory': 0}
-    alerts.sort(key=lambda a: (-rank[a['tier']], -a['rank'], -a['urgency'], a['expires'], a['event']))
+    alerts.sort(key=lambda a: (-rank[a['tier']], -a['rank'], -a['urgency'], instant(a['expires']).timestamp() if a['expires'] else float('inf'), a['event']))
     return alerts[:8]
 
 def check_alerts(lat, lon, previous):
@@ -537,7 +559,8 @@ def update(force, name, lat, lon):
     path, retry_path = STATE / 'forecast.json', STATE / 'retry.json'
     cache = load_cache(path, key, name)
     status = present(cache, southern=southern)
-    current = cache and not force and time.time() - cache['fetchedAt'] < 900 and status['today']
+    now = time.time()
+    current = cache and not force and 0 <= now - cache['fetchedAt'] < 900 and status['today']
     if current and not outside_due(cache):
         return emit(status)
     if cache:
@@ -547,14 +570,14 @@ def update(force, name, lat, lon):
         return look_outside(path, cache, status, lat, lon, southern)
     # Retry backoff persists across popup opens and shell restarts.
     retry = load_retry(retry_path)
-    if not force and retry.get('key') == key and retry.get('after', 0) > time.time():
+    if not force and retry.get('key') == key and now < retry.get('after', 0) <= now + 900:
         return emit(present(cache, 'Offline · retrying shortly', southern=southern))
     try:
         fresh = fetch(lat, lon)
     except FETCH_ERRORS:
         failures = retry.get('failures', 0) + 1 if retry.get('key') == key else 1
         try:
-            retry_path.write_text(json.dumps({'key': key, 'failures': failures, 'after': time.time() + min(900, 30 * 2 ** min(failures - 1, 5))}))
+            save(retry_path, {'key': key, 'failures': failures, 'after': time.time() + min(900, 30 * 2 ** min(failures - 1, 5))})
         except OSError:
             pass  # No backoff without a writable state directory; the report below still goes out.
         return emit(present(cache, 'Weather service unavailable · saved forecast' if cache else 'Weather service unavailable · retrying', southern=southern))
@@ -617,11 +640,11 @@ def announce(status, mode):
         if mode != 'off' and worth_announcing(alert, seen, first):
             notify(ALERT_GLYPH, alert['event'], alert['headline'], 'critical' if alert['tier'] == 'warning' and alert['rank'] >= 3 else 'normal')
     active = {a['id'] for a in alerts}
-    kept = {k: v for k, v in seen.items() if k in active or (isinstance(v, dict) and number(v.get('at')) and now - v['at'] < 172800)}
+    kept = {k: v for k, v in seen.items() if k in active or (isinstance(v, dict) and number(v.get('at')) and 0 <= now - v['at'] < 172800)}
     kept.update({a['id']: {'at': now, 'event': a['event'], 'rank': a['rank'], 'urgency': a['urgency']} for a in alerts if a['id'] not in seen})
     rain = notices.get('rain', 0) if number(notices.get('rain', 0)) else 0
     soon = status.get('nowcast') or {}
-    if mode == 'all' and soon.get('state') == 'starting' and soon.get('minutes', 99) <= 30 and now - rain > 7200:
+    if mode == 'all' and soon.get('state') == 'starting' and soon.get('minutes', 99) <= 30 and not (0 <= now - rain <= 7200):
         rain = now
         minutes = max(5, int(round(soon['minutes'] / 5.0)) * 5)
         notify(RAIN_GLYPH, '%s starting in about %d minutes' % (soon['kind'].capitalize(), minutes), status.get('location') or 'Local weather')

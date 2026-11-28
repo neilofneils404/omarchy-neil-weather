@@ -21,7 +21,7 @@ omarchy-shell -q shell rescanPlugins
 # Discovery is asynchronous. Do not enable a plugin the shell has not loaded.
 discovered=0
 for ((attempt = 0; attempt < 40; attempt++)); do
-  if omarchy plugin list --json | jq -e 'any(.[]; .id == "neil.weather")' >/dev/null; then
+  if omarchy plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "neil.weather")' >/dev/null 2>&1; then
     discovered=1
     break
   fi

@@ -89,8 +89,9 @@ Sunrise, sunset, and the hourly strip use a 12- or 24-hour clock according to yo
 - Hover the bar pill: today's high/low, freshness, and any observed precipitation with its age. A dimmed pill means a saved forecast.
 - Middle click: force a refresh.
 - Click **Refresh** in the popup, or press R: force a refresh.
-- Click the alert banner, or press A: read the alert. With more than one, pick another from the list.
-- Click a forecast card or use Left/Right (or H/L): select the day.
+- Click the alert banner, or press A: read the alert. With more than one, pick another from the list or press `[` / `]`.
+- Click a forecast card, use Left/Right (or H/L), or press 1–6: select the day.
+- Up/Down (or J/K): scroll the panel when it is taller than the screen.
 - Escape or click outside: close.
 - Tab: move between Omarchy panels.
 

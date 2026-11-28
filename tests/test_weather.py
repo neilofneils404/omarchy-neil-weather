@@ -463,4 +463,83 @@ class WeatherTests(unittest.TestCase):
             self.assertEqual(self.announce(directory, [], 'all', soon), [])
             self.assertEqual(self.announce(directory, [], 'all', {**soon, 'minutes': 50}), [])
 
+    def test_date_only_or_aware_hours_and_minutes_are_dropped(self):
+        now = dt.datetime(2026, 10, 6, 19, 40, tzinfo=dt.timezone.utc)
+        cache = w.normalize(fixture())
+        cache.update(
+            fetchedAt=now.timestamp(),
+            hours=[
+                {'time': '2026-10-07', 'temperature_2m': 12, 'weather_code': 1},
+                {'time': '2026-10-07T12:00+00:00', 'temperature_2m': 12, 'weather_code': 1},
+                {'time': '2026-10-07T14:00', 'temperature_2m': 14, 'weather_code': 2},
+            ],
+            minutely=[
+                {'time': '2026-10-06', 'precipitation': .5},
+                {'time': '2026-10-06T15:45+00:00', 'precipitation': .5},
+                {'time': '2026-10-06T15:45', 'precipitation': 0},
+                {'time': '2026-10-06T16:00', 'precipitation': .3},
+            ],
+        )
+        result = w.present(cache, now=now)
+        self.assertEqual([c['time'] for c in result['dayHours']['2026-10-07']], ['2026-10-07T14:00'])
+        self.assertEqual(result['nowcast']['state'], 'starting')
+
+    def test_station_reports_handle_trailing_z_naive_stamps_small_hail_and_sleet(self):
+        self.assertEqual(w.observed_weather([{'weather': 'small_hail', 'intensity': 'light'}]), (96, 'Hail'))
+        self.assertEqual(w.observed_weather([{'weather': 'sleet', 'intensity': 'heavy'}]), (77, 'Heavy sleet'))
+        zulu = self.observation(5, 'rain')
+        zulu['features'][0]['properties']['timestamp'] = zulu['features'][0]['properties']['timestamp'].replace('+00:00', 'Z')
+        naive = self.observation(5, 'snow')
+        naive['features'][0]['properties']['timestamp'] = '2026-10-06T15:35:00'
+        with tempfile.TemporaryDirectory() as directory:
+            result, _ = self.run_online(directory, self.routes(KLPR=naive, KCLE=zulu))
+            self.assertEqual(result[-1]['observed']['text'], 'Light rain')
+            self.assertEqual(result[-1]['observed']['station'], 'Cleveland Hopkins International Airport')
+
+    def test_nowcast_respects_current_slot_and_freezing_temperatures(self):
+        # First slot starts 30 minutes in the future: rain is starting, not already falling.
+        future = self.minutely(.4, .3, start='2026-10-06T16:15')
+        self.assertEqual(self.nowcast(future), {'state': 'starting', 'at': '2026-10-06T16:00', 'minutes': 20, 'kind': 'rain'})
+        # Sub-freezing current conditions treat uncoded active precipitation as snow, but keep freezing rain as rain.
+        local = dt.datetime(2026, 10, 6, 15, 40, tzinfo=w.ZoneInfo('America/New_York'))
+        cold_cache = {'minutely': self.minutely(.4, 0, 0), 'hours': [], 'current': {'weather_code': 3, 'temperature_2m': -3}}
+        self.assertEqual(w.nowcast(cold_cache, local, None)['kind'], 'snow')
+        freezing_rain = {'minutely': self.minutely(.4, 0, 0), 'hours': [], 'current': {'weather_code': 66, 'temperature_2m': -1}}
+        self.assertEqual(w.nowcast(freezing_rain, local, None)['kind'], 'rain')
+
+    def test_alerts_expire_on_ends_unwrap_crlf_and_sort_by_epoch(self):
+        features = [
+            self.alert('Flood Warning', 'urn:noexp', severity='Severe', expires='', ends='2026-10-07T18:00:00-04:00'),
+            self.alert('Winter Storm Warning', 'urn:utc', severity='Severe', expires='2026-10-07T02:00:00+00:00',
+                       description='* WHAT...Snow.\r\nHeavy.\r\n\r\n* WHEN...Now.'),
+            self.alert('Blizzard Warning', 'urn:edt', severity='Severe', expires='2026-10-06T23:00:00-04:00'),
+        ]
+        with patch.object(w, 'get_json', return_value={'features': features}):
+            alerts = w.fetch_alerts(41.27, -82.05)
+        self.assertEqual([a['id'] for a in alerts], ['urn:utc', 'urn:edt', 'urn:noexp'])
+        self.assertEqual(alerts[0]['description'], '* WHAT...Snow. Heavy.\n* WHEN...Now.')
+        # Once an alert's ends time passes, active_alerts drops it even if expires is later.
+        cache = w.normalize(fixture())
+        cache.update(fetchedAt=0, alerts={'items': [{
+            'id': 'urn:ended', 'event': 'Wind Advisory', 'tier': 'advisory', 'headline': 'Wind Advisory',
+            'rank': 2, 'urgency': 2, 'expires': '2026-10-07T18:00:00+00:00', 'ends': '2026-10-06T18:00:00+00:00',
+            'description': '', 'instruction': '', 'sender': '', 'references': [],
+        }]})
+        self.assertEqual(w.present(cache, now=dt.datetime(2026, 10, 6, 19, tzinfo=dt.timezone.utc))['alerts'], [])
+
+    def test_clock_skew_and_coordinate_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = pathlib.Path(directory)
+            location = state / 'location.json'
+            location.write_text(json.dumps({'name': 'Test City', 'latitude': -0.001, 'longitude': 0.001}))
+            with patch.object(w, 'LOCATION', location):
+                self.assertEqual(w.read_location(), ('Test City', 0.0, 0.0))
+            location.write_text(json.dumps({'name': 'Bad', 'latitude': True, 'longitude': 0}))
+            with patch.object(w, 'LOCATION', location), self.assertRaises(ValueError):
+                w.read_location()
+            # A future retry timestamp from a skewed clock must not block retrying forever.
+            (state / 'retry.json').write_text(json.dumps({'key': [41.0, -82.0], 'failures': 1, 'after': w.time.time() + 86400}))
+            _, calls = self.run_client(directory)
+            self.assertEqual(calls, 1)
+
 if __name__ == '__main__': unittest.main()

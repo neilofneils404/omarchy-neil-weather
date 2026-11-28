@@ -19,6 +19,8 @@ Panel {
   property bool alertOpen: false
   // Set once the helper prints a report; a run that ends without one failed.
   property bool reported: false
+  // Queues an explicit refresh (or location change) that lands while a check is already running.
+  property bool pendingForce: false
 
   readonly property bool loading: fetch.running
   readonly property var days: report.days || []
@@ -48,6 +50,11 @@ Panel {
     + (report.available
       ? icon(current.weather_code, current.is_day) + " " + temp(current.temperature_2m)
       : icon(undefined) + " —")
+  // Stacked lines for left/right vertical bars so the pill never overflows sideways.
+  readonly property string verticalLabel: (leadAlert && (warning || leadAlert.tier === "watch") ? Model.alertIcon(leadAlert.event) + "\n" : "")
+    + (report.available
+      ? icon(current.weather_code, current.is_day) + "\n" + temp(current.temperature_2m)
+      : icon(undefined) + "\n—")
   readonly property string tooltip: report.available
     ? (leadAlert ? leadAlert.event + " " + alertUntil(leadAlert) + (alerts.length > 1 ? " (+" + (alerts.length - 1) + ")" : "") + "\n" : "")
       + report.location
@@ -82,11 +89,16 @@ Panel {
   function moonOutlook() { return Model.moonOutlook(moon) }
 
   function dayName(d) {
+    if (!d || !d.date) return ""
     return d.date === report.localDate ? "Today" : Qt.formatDate(new Date(d.date + "T12:00:00"), "ddd")
   }
 
   function refresh(force) {
-    if (fetch.running) return
+    if (fetch.running) {
+      if (force === true) pendingForce = true
+      return
+    }
+    pendingForce = false
     var script = decodeURIComponent(Qt.resolvedUrl("weather.py").toString().replace(/^file:\/\//, ""))
     var notify = String(setting("notify", "off")).trim().toLowerCase()
     fetch.command = ["python3", script, "--notify", notify === "alerts" || notify === "all" ? notify : "off"].concat(force === true ? ["--force"] : [])
@@ -98,11 +110,16 @@ Panel {
     if (root.bar && root.bar.setCenterHoverRevealSuppressed) root.bar.setCenterHoverRevealSuppressed(value)
   }
 
+  function open() {
+    openFromHotkey()
+  }
+
   function openFromHotkey() {
     // Always open on today, whichever day was being inspected last time.
     root.selected = 0
     root.alertIndex = 0
     root.alertOpen = false
+    weatherView.resetScroll()
     root.controller.show()
     refresh()
     Qt.callLater(function() { if (root.opened) root.suppressHover(true) })
@@ -126,6 +143,8 @@ Panel {
         try {
           root.report = JSON.parse(data)
           root.selected = Math.min(root.selected, Math.max(0, root.days.length - 1))
+          root.alertIndex = Math.min(root.alertIndex, Math.max(0, root.alerts.length - 1))
+          if (!root.alerts.length) root.alertOpen = false
         } catch (e) {
           root.report = Object.assign({}, root.report, {stale: true, error: "Could not read weather response"})
         }
@@ -134,8 +153,14 @@ Panel {
     // weather.py prints a report on every path, so silence means it never
     // ran (no python3) or crashed. Say so instead of loading forever.
     onRunningChanged: {
-      if (running || root.reported) return
-      root.report = Object.assign({}, root.report, {stale: true, error: "Weather helper failed · check that python3 is installed"})
+      if (running) return
+      if (!root.reported) {
+        root.report = Object.assign({}, root.report, {stale: true, error: "Weather helper failed · check that python3 is installed"})
+      }
+      if (root.pendingForce) {
+        root.pendingForce = false
+        Qt.callLater(function() { root.refresh(true) })
+      }
     }
   }
 
@@ -176,11 +201,19 @@ Panel {
         if (root.bar) root.bar.switchPanelFrom(root.hostWidget || root, direction)
       }
       onMoveRequested: function(dx, dy) {
-        if (dx) root.selected = Math.max(0, Math.min(root.days.length - 1, root.selected + dx))
+        if (dx && root.days.length) root.selected = Math.max(0, Math.min(root.days.length - 1, root.selected + dx))
+        if (dy) weatherView.scrollBy(dy * Style.space(56))
       }
-      onTextKey: function(text) {
+      onTextKey: function(text, modifiers) {
+        if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         if (text === "r" || text === "R") root.refresh(true)
-        if ((text === "a" || text === "A") && root.alerts.length) root.alertOpen = !root.alertOpen
+        else if ((text === "a" || text === "A") && root.alerts.length) root.alertOpen = !root.alertOpen
+        else if ((text === "[" || text === "]") && root.alerts.length > 1) {
+          root.alertIndex = (root.alertIndex + (text === "]" ? 1 : root.alerts.length - 1)) % root.alerts.length
+          root.alertOpen = true
+        } else if (text >= "1" && text <= "6" && root.days.length) {
+          root.selected = Math.min(root.days.length - 1, Number(text) - 1)
+        }
       }
 
       WeatherView {

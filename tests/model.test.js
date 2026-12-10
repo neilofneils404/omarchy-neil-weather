@@ -143,6 +143,17 @@ test('bezier hits its endpoints and midpoint', () => {
   assert.equal(m.bezier(0, 0, 8, 8, .5), 4)
 })
 
+test('sunArcControlY places the arc midpoint on peakY without clipping', () => {
+  const horizonY = 30
+  const peakY = 9
+  const ctrlY = m.sunArcControlY(horizonY, peakY)
+  assert.ok(Math.abs(m.bezier(horizonY, ctrlY, ctrlY, horizonY, 0.5) - peakY) < 1e-9)
+  for (let i = 0; i <= 20; i++) {
+    const y = m.bezier(horizonY, ctrlY, ctrlY, horizonY, i / 20)
+    assert.ok(y >= peakY - 1e-9 && y <= horizonY + 1e-9)
+  }
+})
+
 test('a day shows its rain, or its snow on a snowy day', () => {
   assert.equal(m.amount({weather_code: 61, precipitation_sum: 10.2}, false), '10 mm')
   assert.equal(m.amount({weather_code: 61, precipitation_sum: 10.2}, true), '0.4 in')

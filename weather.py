@@ -358,7 +358,7 @@ def distance(lat, lon, other_lat, other_lon):
     # Great-circle distance in km.
     a, b = math.radians(lat), math.radians(other_lat)
     h = math.sin((b - a) / 2) ** 2 + math.cos(a) * math.cos(b) * math.sin(math.radians(other_lon - lon) / 2) ** 2
-    return 12742 * math.asin(math.sqrt(h))
+    return 12742 * math.asin(math.sqrt(min(1.0, max(0.0, h))))
 
 def station_name(name):
     # "Lorain / Elyria, Lorain County Regional Airport" reads better without the town.

@@ -304,6 +304,12 @@ function bezier(a, b, c, d, t) {
   return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d
 }
 
+// Control-point y for a symmetric cubic Bézier whose endpoints sit on horizonY
+// and whose midpoint (t = 0.5) reaches peakY without clipping past y = 0.
+function sunArcControlY(horizonY, peakY) {
+  return (4 * peakY - horizonY) / 3
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     METRIC_SYSTEM: METRIC_SYSTEM,
@@ -339,6 +345,7 @@ if (typeof module !== "undefined") {
     moonOutlook: moonOutlook,
     moonLitSide: moonLitSide,
     sunProgress: sunProgress,
-    bezier: bezier
+    bezier: bezier,
+    sunArcControlY: sunArcControlY
   }
 }

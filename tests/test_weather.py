@@ -542,4 +542,8 @@ class WeatherTests(unittest.TestCase):
             _, calls = self.run_client(directory)
             self.assertEqual(calls, 1)
 
+    def test_distance_handles_antipodal_points(self):
+        self.assertAlmostEqual(w.distance(0, 0, 0, 180), 20015.086796, places=2)
+        self.assertAlmostEqual(w.distance(41.27, -82.05, -41.27, 97.95), 20015.086796, places=2)
+
 if __name__ == '__main__': unittest.main()

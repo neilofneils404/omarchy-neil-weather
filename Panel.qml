@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -88,9 +89,11 @@ Panel {
   function observedNote() { return Model.observedNote(observed) }
   function moonOutlook() { return Model.moonOutlook(moon) }
 
+  readonly property var labelLocale: Qt.locale(Commons.I18n.formatLocale)
+
   function dayName(d) {
     if (!d || !d.date) return ""
-    return d.date === report.localDate ? "Today" : Qt.formatDate(new Date(d.date + "T12:00:00"), "ddd")
+    return d.date === report.localDate ? "Today" : new Date(d.date + "T12:00:00").toLocaleDateString(labelLocale, "ddd")
   }
 
   function refresh(force) {
@@ -188,9 +191,12 @@ Panel {
     owner: root.hostWidget || root
     bar: root.bar
     open: root.opened
-    centerOnBar: true
+    // Anchor under the widget rather than the middle of the bar, so the
+    // popup follows wherever the widget is placed.
+    centerOnBar: false
+    padding: Style.space(12)
     focusTarget: catcher
-    contentWidth: fittedContentWidth(Style.space(650))
+    contentWidth: fittedContentWidth(Style.space(512))
     contentHeight: fittedContentHeight(weatherView.implicitHeight)
 
     PanelKeyCatcher {

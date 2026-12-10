@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "Model.js" as Model
 
 Item {
@@ -8,7 +9,9 @@ Item {
 
   property var weather
   readonly property var root: weather
-  readonly property color muted: Util.alpha(Commons.Color.foreground, .62)
+  readonly property color ink: Commons.Color.popups.text
+  readonly property color muted: Util.alpha(ink, .62)
+  readonly property var labelLocale: Qt.locale(Commons.I18n.formatLocale)
 
   implicitHeight: content.implicitHeight
 
@@ -28,43 +31,65 @@ Item {
     contentHeight: content.implicitHeight
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    interactive: contentHeight > height
+
+    WheelScroll {
+      flickable: scroller
+    }
 
     Column {
       id: content
       width: parent.width
-      spacing: Style.space(16)
+      spacing: Style.space(8)
 
-      // Header: location, date, refresh.
-      Row {
+      // Header: location, date, refresh on one compact line.
+      Item {
         width: parent.width
-        spacing: Style.space(12)
+        height: Math.max(refreshBtn.height, headerMeta.implicitHeight)
 
-        Column {
-          width: parent.width - refreshBtn.width - parent.spacing
-          spacing: Style.space(4)
+        Row {
+          id: headerMeta
+          anchors.left: parent.left
+          anchors.right: refreshBtn.left
+          anchors.rightMargin: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(6)
 
           WeatherText {
-            width: parent.width
+            id: locationText
+            width: Math.min(implicitWidth, Math.max(Style.space(80), headerMeta.width - dateSep.implicitWidth - dateText.implicitWidth - headerMeta.spacing * 2))
             text: "WEATHER / " + (root.report.location || "Local weather").toUpperCase()
             font.pixelSize: Style.font.caption
-            font.letterSpacing: 2
+            font.letterSpacing: 1.5
+            font.bold: true
             color: Commons.Color.accent
           }
           WeatherText {
-            width: parent.width
+            id: dateSep
+            text: "·"
+            font.pixelSize: Style.font.caption
+            color: view.muted
+          }
+          WeatherText {
+            id: dateText
+            width: Math.min(implicitWidth, Math.max(0, headerMeta.width - locationText.width - dateSep.implicitWidth - headerMeta.spacing * 2))
             text: root.report.localDate
-              ? Qt.formatDate(new Date(root.report.localDate + "T12:00:00"), "dddd, MMMM d")
+              ? new Date(root.report.localDate + "T12:00:00").toLocaleDateString(view.labelLocale, "dddd, MMMM d")
               : "Your daily outlook"
+            font.pixelSize: Style.font.caption
             color: view.muted
           }
         }
 
         Rectangle {
           id: refreshBtn
-          width: Math.max(Style.space(88), refreshLabel.implicitWidth + Style.space(20))
-          height: Style.space(32)
-          radius: Style.space(6)
-          color: refreshMouse.containsMouse ? Util.alpha(Commons.Color.accent, .15) : Util.alpha(Commons.Color.foreground, .06)
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          width: Math.max(Style.space(76), refreshLabel.implicitWidth + Style.space(16))
+          height: Style.space(24)
+          radius: Style.space(5)
+          color: refreshMouse.containsMouse ? Util.alpha(Commons.Color.accent, .15) : Util.alpha(view.ink, .06)
+          Behavior on color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
 
           WeatherText {
             id: refreshLabel
@@ -88,8 +113,8 @@ Item {
         id: banner
         visible: root.alerts.length > 0
         width: parent.width
-        height: visible ? bannerColumn.implicitHeight + Style.space(20) : 0
-        radius: Style.space(10)
+        height: visible ? bannerColumn.implicitHeight + Style.space(14) : 0
+        radius: Style.space(8)
         readonly property color tone: Model.alertUrgent(root.alert) ? Commons.Color.urgent : Commons.Color.accent
         color: Util.alpha(tone, bannerMouse.containsMouse && !root.alertOpen ? .16 : .1)
         border.color: Util.alpha(tone, .45)
@@ -97,38 +122,38 @@ Item {
 
         Column {
           id: bannerColumn
-          x: Style.space(14)
-          y: Style.space(10)
-          width: parent.width - Style.space(28)
-          spacing: Style.space(10)
+          x: Style.space(10)
+          y: Style.space(7)
+          width: parent.width - Style.space(20)
+          spacing: Style.space(6)
 
           Item {
             width: parent.width
-            height: Math.max(Style.space(34), bannerHeaderCol.implicitHeight)
+            height: Math.max(Style.space(26), bannerHeaderCol.implicitHeight)
 
             WeatherText {
               id: alertGlyph
-              width: Style.space(30)
+              width: Style.space(22)
               anchors.verticalCenter: parent.verticalCenter
               horizontalAlignment: Text.AlignHCenter
               text: root.alert ? Model.alertIcon(root.alert.event) : ""
-              font.pixelSize: Style.space(22)
+              font.pixelSize: Style.space(17)
               color: banner.tone
             }
             Column {
               id: bannerHeaderCol
               anchors.left: alertGlyph.right
-              anchors.leftMargin: Style.space(10)
+              anchors.leftMargin: Style.space(8)
               anchors.right: alertMore.left
-              anchors.rightMargin: Style.space(10)
+              anchors.rightMargin: Style.space(8)
               anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.space(3)
+              spacing: Style.space(2)
 
               WeatherText {
                 width: parent.width
                 text: root.alert ? root.alert.event.toUpperCase() : ""
                 font.pixelSize: Style.font.caption
-                font.letterSpacing: 1.5
+                font.letterSpacing: 1.2
                 font.bold: true
                 color: banner.tone
               }
@@ -143,7 +168,7 @@ Item {
               id: alertMore
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
-              text: (root.alerts.length > 1 ? (root.alertIndex + 1) + " of " + root.alerts.length + "  ·  " : "")
+              text: (root.alerts.length > 1 ? (root.alertIndex + 1) + "/" + root.alerts.length + " · " : "")
                 + (root.alertOpen ? "Hide ⌃" : "Details ⌄")
               font.pixelSize: Style.font.caption
               color: view.muted
@@ -161,7 +186,7 @@ Item {
           Flow {
             visible: root.alertOpen && root.alerts.length > 1
             width: parent.width
-            spacing: Style.space(6)
+            spacing: Style.space(5)
 
             Repeater {
               model: root.alertOpen ? root.alerts : []
@@ -172,20 +197,20 @@ Item {
                 required property int index
                 readonly property bool current: index === root.alertIndex
                 readonly property color tone: Model.alertUrgent(modelData) ? Commons.Color.urgent : Commons.Color.accent
-                width: Math.min(bannerColumn.width, chipText.implicitWidth + Style.space(16))
-                height: Style.space(26)
-                radius: Style.space(6)
-                color: current ? Util.alpha(tone, .2) : Util.alpha(Commons.Color.foreground, chipMouse.containsMouse ? .08 : .04)
+                width: Math.min(bannerColumn.width, chipText.implicitWidth + Style.space(12))
+                height: Style.space(22)
+                radius: Style.space(5)
+                color: current ? Util.alpha(tone, .2) : Util.alpha(view.ink, chipMouse.containsMouse ? .08 : .04)
                 border.width: current ? 1 : 0
                 border.color: Util.alpha(tone, .55)
 
                 WeatherText {
                   id: chipText
                   anchors.centerIn: parent
-                  width: Math.min(implicitWidth, parent.width - Style.space(16))
+                  width: Math.min(implicitWidth, parent.width - Style.space(12))
                   text: Model.alertIcon(chip.modelData.event) + "  " + chip.modelData.event
                   font.pixelSize: Style.font.caption
-                  color: chip.current ? chip.tone : Commons.Color.foreground
+                  color: chip.current ? chip.tone : view.ink
                 }
                 MouseArea {
                   id: chipMouse
@@ -223,44 +248,58 @@ Item {
       // Hero: current conditions and today's full-day range.
       Rectangle {
         width: parent.width
-        height: Math.max(Style.space(172), Math.max(heroLeft.implicitHeight, heroRight.implicitHeight) + Style.space(32))
-        radius: Style.space(12)
+        height: Math.max(Style.space(82), Math.max(heroLeft.implicitHeight, heroRight.implicitHeight) + Style.space(16))
+        radius: Style.space(10)
         border.color: Util.alpha(Commons.Color.accent, .2)
         gradient: Gradient {
           GradientStop { position: 0; color: Util.alpha(Commons.Color.accent, .12) }
-          GradientStop { position: 1; color: Util.alpha(Commons.Color.foreground, .025) }
+          GradientStop { position: 1; color: Util.alpha(view.ink, .025) }
         }
 
         Column {
           id: heroLeft
-          width: parent.width * .56 - Style.space(22)
+          width: parent.width * .57 - Style.space(14)
           anchors.left: parent.left
-          anchors.leftMargin: Style.space(22)
+          anchors.leftMargin: Style.space(14)
           anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(4)
+          spacing: Style.space(2)
 
           WeatherText {
             text: root.report.stale ? "LAST KNOWN CONDITIONS" : "RIGHT NOW"
             color: view.muted
             font.pixelSize: Style.font.caption
-            font.letterSpacing: 2
+            font.letterSpacing: 1.5
           }
-          WeatherText {
+          Row {
             width: parent.width
-            fontSizeMode: Text.HorizontalFit
-            minimumPixelSize: Style.space(32)
-            text: root.number(root.current.temperature_2m)
-              ? root.temp(root.current.temperature_2m) + (root.fahrenheit ? "F" : "C")
-              : "—"
-            font.pixelSize: Style.space(62)
-            font.bold: true
+            spacing: Style.space(10)
+
+            WeatherText {
+              id: heroGlyph
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.icon(root.current.weather_code, root.current.is_day)
+              font.pixelSize: Style.space(30)
+              color: Commons.Color.accent
+            }
+            WeatherText {
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.max(0, parent.width - heroGlyph.implicitWidth - parent.spacing)
+              fontSizeMode: Text.HorizontalFit
+              minimumPixelSize: Style.space(24)
+              text: root.number(root.current.temperature_2m)
+                ? root.temp(root.current.temperature_2m) + (root.fahrenheit ? "F" : "C")
+                : "—"
+              font.pixelSize: Style.space(38)
+              font.bold: true
+            }
           }
           WeatherText {
             width: parent.width
             wrapMode: root.report.available ? Text.NoWrap : Text.Wrap
             elide: root.report.available ? Text.ElideRight : Text.ElideNone
+            font.pixelSize: Style.font.bodySmall
             text: root.report.available
-              ? root.nowCondition() + "  ·  Feels like " + root.temp(root.current.apparent_temperature)
+              ? root.nowCondition() + " · Feels like " + root.temp(root.current.apparent_temperature)
               : (root.report.error || root.nowCondition())
             color: view.muted
           }
@@ -276,23 +315,18 @@ Item {
 
         Column {
           id: heroRight
-          width: parent.width * .40 - Style.space(22)
+          width: parent.width * .41 - Style.space(14)
           anchors.right: parent.right
-          anchors.rightMargin: Style.space(22)
+          anchors.rightMargin: Style.space(14)
           anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(6)
+          spacing: Style.space(3)
 
-          WeatherText {
-            anchors.right: parent.right
-            text: root.icon(root.current.weather_code, root.current.is_day)
-            font.pixelSize: Style.space(42)
-            color: Commons.Color.accent
-          }
           WeatherText {
             anchors.right: parent.right
             text: "TODAY’S HIGH / LOW"
             color: view.muted
             font.pixelSize: Style.font.caption
+            font.letterSpacing: 1
           }
           WeatherText {
             width: parent.width
@@ -301,8 +335,8 @@ Item {
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 12
             text: "↑ " + root.temp(root.report.today ? root.report.today.temperature_2m_max : null)
-              + "   ↓ " + root.temp(root.report.today ? root.report.today.temperature_2m_min : null)
-            font.pixelSize: Style.font.display
+              + "  ↓ " + root.temp(root.report.today ? root.report.today.temperature_2m_min : null)
+            font.pixelSize: Style.space(18)
             font.bold: true
           }
           WeatherText {
@@ -329,86 +363,90 @@ Item {
       // Hourly: how the next twelve hours play out, or the selected day in
       // two-hour steps. Hidden until the helper has hourly data (a forecast
       // cached by an older version has none).
-      WeatherText {
-        visible: root.shownHours.length > 0
-        text: root.laterDay
-          ? root.dayName(root.day).toUpperCase() + " / EVERY 2 HOURS"
-          : "NEXT " + root.shownHours.length + " HOURS"
-        color: view.muted
-        font.pixelSize: Style.font.caption
-        font.letterSpacing: 2
-      }
-
-      Rectangle {
+      Column {
         visible: root.shownHours.length > 0
         width: parent.width
-        height: Math.max(Style.space(96), Style.font.caption * 3 + Style.space(54))
-        radius: Style.space(8)
-        color: Util.alpha(Commons.Color.foreground, .035)
+        spacing: Style.space(4)
 
-        Row {
-          id: hourly
-          anchors.fill: parent
-          anchors.margins: Style.space(6)
+        WeatherText {
+          text: root.laterDay
+            ? root.dayName(root.day).toUpperCase() + " / EVERY 2 HOURS"
+            : "NEXT " + root.shownHours.length + " HOURS"
+          color: view.muted
+          font.pixelSize: Style.font.caption
+          font.letterSpacing: 1.5
+        }
 
-          Repeater {
-            model: root.shownHours
+        Rectangle {
+          width: parent.width
+          height: Math.max(Style.space(66), Style.font.caption * 3 + Style.space(34))
+          radius: Style.space(7)
+          color: Util.alpha(view.ink, .035)
 
-            Item {
-              id: hour
-              required property var modelData
-              required property int index
-              readonly property bool now: hour.index === 0 && !root.laterDay
+          Row {
+            id: hourly
+            anchors.fill: parent
+            anchors.margins: Style.space(4)
 
-              width: hourly.width / Math.max(1, root.shownHours.length)
-              height: hourly.height
+            Repeater {
+              model: root.shownHours
 
-              // How much falls, as a gauge filling the cell from below:
-              // full at a downpour (4 mm an hour).
-              Rectangle {
-                anchors.bottom: parent.bottom
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: parent.width - Style.space(6)
-                radius: Style.space(4)
-                readonly property real rate: root.number(hour.modelData.precipitation) ? hour.modelData.precipitation / (root.laterDay ? 2 : 1) : 0
-                height: rate >= .1 ? Math.max(Style.space(3), parent.height * Math.min(1, rate / 4)) : 0
-                color: Util.alpha(Commons.Color.accent, .16)
-              }
+              Item {
+                id: hour
+                required property var modelData
+                required property int index
+                readonly property bool now: hour.index === 0 && !root.laterDay
 
-              Column {
-                width: parent.width
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Style.space(6)
+                width: hourly.width / Math.max(1, root.shownHours.length)
+                height: hourly.height
 
-                WeatherText {
-                  width: parent.width
-                  horizontalAlignment: Text.AlignHCenter
-                  text: hour.now ? "Now" : root.hourLabel(hour.modelData.time)
-                  font.pixelSize: Style.font.caption
-                  color: hour.now ? Commons.Color.accent : view.muted
+                // How much falls, as a gauge filling the cell from below:
+                // full at a downpour (4 mm an hour).
+                Rectangle {
+                  anchors.bottom: parent.bottom
+                  anchors.horizontalCenter: parent.horizontalCenter
+                  width: parent.width - Style.space(4)
+                  radius: Style.space(3)
+                  readonly property real rate: root.number(hour.modelData.precipitation) ? hour.modelData.precipitation / (root.laterDay ? 2 : 1) : 0
+                  height: rate >= .1 ? Math.max(Style.space(3), parent.height * Math.min(1, rate / 4)) : 0
+                  color: Util.alpha(Commons.Color.accent, .16)
                 }
-                WeatherText {
+
+                Column {
                   width: parent.width
-                  height: Style.space(20)
-                  horizontalAlignment: Text.AlignHCenter
-                  verticalAlignment: Text.AlignVCenter
-                  text: root.icon(hour.modelData.weather_code, hour.modelData.is_day)
-                  font.pixelSize: Style.space(17)
-                  color: Commons.Color.accent
-                }
-                WeatherText {
-                  width: parent.width
-                  horizontalAlignment: Text.AlignHCenter
-                  text: root.temp(hour.modelData.temperature_2m)
-                  font.bold: true
-                  font.pixelSize: Style.font.caption
-                }
-                WeatherText {
-                  width: parent.width
-                  horizontalAlignment: Text.AlignHCenter
-                  text: root.number(hour.modelData.precipitation_probability) ? hour.modelData.precipitation_probability + "%" : "—"
-                  color: view.muted
-                  font.pixelSize: Style.font.caption
+                  anchors.verticalCenter: parent.verticalCenter
+                  spacing: Style.space(2)
+
+                  WeatherText {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: hour.now ? "Now" : root.hourLabel(hour.modelData.time)
+                    font.pixelSize: Style.font.caption
+                    color: hour.now ? Commons.Color.accent : view.muted
+                  }
+                  WeatherText {
+                    width: parent.width
+                    height: Style.space(16)
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    text: root.icon(hour.modelData.weather_code, hour.modelData.is_day)
+                    font.pixelSize: Style.space(14)
+                    color: Commons.Color.accent
+                  }
+                  WeatherText {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.temp(hour.modelData.temperature_2m)
+                    font.bold: true
+                    font.pixelSize: Style.font.caption
+                  }
+                  WeatherText {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.number(hour.modelData.precipitation_probability) ? hour.modelData.precipitation_probability + "%" : "—"
+                    color: view.muted
+                    font.pixelSize: Style.font.caption
+                  }
                 }
               }
             }
@@ -421,7 +459,7 @@ Item {
       Row {
         id: metrics
         width: parent.width
-        spacing: Style.space(8)
+        spacing: Style.space(6)
         readonly property int count: root.air ? 5 : 4
         readonly property real cell: (width - (count - 1) * spacing) / count
 
@@ -458,88 +496,96 @@ Item {
           width: metrics.cell
           label: "AIR QUALITY"
           value: root.air ? root.air.value : "—"
-          tone: root.air && root.air.poor ? Commons.Color.urgent : Commons.Color.foreground
+          tone: root.air && root.air.poor ? Commons.Color.urgent : view.ink
           detail: root.air ? root.air.detail : ""
         }
       }
 
-      WeatherText {
-        visible: root.days.length > 0
-        text: "SIX-DAY OUTLOOK"
-        color: view.muted
-        font.pixelSize: Style.font.caption
-        font.letterSpacing: 2
-      }
-
-      Row {
+      Column {
         visible: root.days.length > 0
         width: parent.width
-        spacing: Style.space(8)
+        spacing: Style.space(4)
 
-        Repeater {
-          model: root.days
+        WeatherText {
+          text: "SIX-DAY OUTLOOK"
+          color: view.muted
+          font.pixelSize: Style.font.caption
+          font.letterSpacing: 1.5
+        }
 
-          Rectangle {
-            id: card
-            required property var modelData
-            required property int index
-            readonly property bool current: root.selected === index
+        Row {
+          width: parent.width
+          spacing: Style.space(6)
 
-            width: (content.width - 5 * Style.space(8)) / 6
-            height: Math.max(Style.space(132), cardColumn.implicitHeight + Style.space(20))
-            radius: Style.space(8)
-            color: current ? Util.alpha(Commons.Color.accent, .12) : Util.alpha(Commons.Color.foreground, forecastMouse.containsMouse ? .08 : .035)
-            border.width: current ? 1 : 0
-            border.color: Util.alpha(Commons.Color.accent, .55)
-            Behavior on color { ColorAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+          Repeater {
+            model: root.days
 
-            Column {
-              id: cardColumn
-              anchors.centerIn: parent
-              width: parent.width - Style.space(8)
-              spacing: Style.space(10)
+            Rectangle {
+              id: card
+              required property var modelData
+              required property int index
+              readonly property bool current: root.selected === index
 
-              WeatherText {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: root.dayName(card.modelData)
-                font.pixelSize: Style.font.caption
-                color: card.current ? Commons.Color.accent : view.muted
+              width: (content.width - 5 * Style.space(6)) / 6
+              height: Math.max(Style.space(76), cardColumn.implicitHeight + Style.space(12))
+              radius: Style.space(7)
+              color: current ? Util.alpha(Commons.Color.accent, .12) : Util.alpha(view.ink, forecastMouse.containsMouse ? .08 : .035)
+              border.width: current ? 1 : 0
+              border.color: Util.alpha(Commons.Color.accent, .55)
+              Behavior on color { ColorAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+
+              Column {
+                id: cardColumn
+                anchors.centerIn: parent
+                width: parent.width - Style.space(8)
+                spacing: Style.space(4)
+
+                WeatherText {
+                  width: parent.width
+                  horizontalAlignment: Text.AlignHCenter
+                  text: root.dayName(card.modelData)
+                  font.pixelSize: Style.font.caption
+                  color: card.current ? Commons.Color.accent : view.muted
+                }
+                WeatherText {
+                  width: parent.width
+                  horizontalAlignment: Text.AlignHCenter
+                  // Glyphs differ in height; a fixed box keeps the rows below aligned.
+                  height: Style.space(22)
+                  verticalAlignment: Text.AlignVCenter
+                  text: root.icon(card.modelData.weather_code, 1)
+                  font.pixelSize: Style.space(18)
+                  color: Commons.Color.accent
+                }
+                WeatherText {
+                  width: parent.width
+                  horizontalAlignment: Text.AlignHCenter
+                  text: root.temp(card.modelData.temperature_2m_max) + " / " + root.temp(card.modelData.temperature_2m_min)
+                  font.bold: true
+                  font.pixelSize: Style.font.caption
+                  fontSizeMode: Text.HorizontalFit
+                  minimumPixelSize: Math.max(8, Style.font.caption - 2)
+                }
+                WeatherText {
+                  width: parent.width
+                  horizontalAlignment: Text.AlignHCenter
+                  text: !root.number(card.modelData.precipitation_probability_max)
+                    ? "—"
+                    : card.modelData.precipitation_probability_max + "%"
+                      + (root.amount(card.modelData) ? " · " + root.amount(card.modelData) : " " + root.precipWord(card.modelData.weather_code))
+                  color: view.muted
+                  font.pixelSize: Style.font.caption
+                  fontSizeMode: Text.HorizontalFit
+                  minimumPixelSize: Math.max(8, Style.font.caption - 2)
+                }
               }
-              WeatherText {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                // Glyphs differ in height; a fixed box keeps the rows below aligned.
-                height: Style.space(32)
-                verticalAlignment: Text.AlignVCenter
-                text: root.icon(card.modelData.weather_code, 1)
-                font.pixelSize: Style.space(25)
-                color: Commons.Color.accent
+              MouseArea {
+                id: forecastMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.selected = card.index
               }
-              WeatherText {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: root.temp(card.modelData.temperature_2m_max) + " / " + root.temp(card.modelData.temperature_2m_min)
-                font.bold: true
-                font.pixelSize: Style.font.caption
-              }
-              WeatherText {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: !root.number(card.modelData.precipitation_probability_max)
-                  ? "—"
-                  : card.modelData.precipitation_probability_max + "%"
-                    + (root.amount(card.modelData) ? " · " + root.amount(card.modelData) : " " + root.precipWord(card.modelData.weather_code))
-                color: view.muted
-                font.pixelSize: Style.font.caption
-              }
-            }
-            MouseArea {
-              id: forecastMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.selected = card.index
             }
           }
         }
@@ -548,38 +594,67 @@ Item {
       Row {
         id: skyRow
         width: parent.width
-        spacing: Style.space(8)
-        readonly property real cardHeight: Math.max(Style.space(152), Math.max(sunColumn.implicitHeight, moonColumn.implicitHeight) + Style.space(28))
+        spacing: Style.space(6)
+        readonly property real cardHeight: Math.max(Style.space(84), Math.max(sunColumn.implicitHeight, moonColumn.implicitHeight) + Style.space(16))
 
         // Sun: the selected day's arc, with the sun riding it through today.
         Rectangle {
           width: (parent.width - parent.spacing) / 2
           height: skyRow.cardHeight
-          radius: Style.space(10)
-          color: Util.alpha(Commons.Color.foreground, .04)
+          radius: Style.space(8)
+          color: Util.alpha(view.ink, .04)
 
           Column {
             id: sunColumn
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: Style.space(14)
-            spacing: Style.space(9)
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: Style.space(10)
+            anchors.rightMargin: Style.space(10)
+            spacing: Style.space(4)
 
-            WeatherText {
-              text: "SUN / " + (root.days.length ? root.dayName(root.day).toUpperCase() : "TODAY")
-              color: view.muted
-              font.pixelSize: Style.font.caption
-              font.letterSpacing: 1.5
+            Item {
+              width: parent.width
+              height: Math.max(sunTitle.implicitHeight, daylightLabel.implicitHeight)
+
+              WeatherText {
+                id: sunTitle
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                text: "SUN / " + (root.days.length ? root.dayName(root.day).toUpperCase() : "TODAY")
+                color: view.muted
+                font.pixelSize: Style.font.caption
+                font.letterSpacing: 1.2
+              }
+              WeatherText {
+                id: daylightLabel
+                anchors.left: sunTitle.right
+                anchors.leftMargin: Style.space(6)
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignRight
+                text: root.number(root.day.daylight_duration)
+                  ? Math.floor(Math.round(root.day.daylight_duration / 60) / 60) + "h " + (Math.round(root.day.daylight_duration / 60) % 60) + "m daylight"
+                  : "Unavailable"
+                color: view.muted
+                font.pixelSize: Style.font.caption
+              }
             }
+
             Item {
               id: sky
               width: parent.width
-              height: Style.space(45)
+              height: Style.space(34)
               // Other days have no "now", so the sun rests at the top of the arc.
               readonly property bool tracked: !isNaN(root.sunProgress)
               readonly property real t: tracked ? Math.max(0, Math.min(1, root.sunProgress)) : .5
               readonly property bool night: tracked && (root.sunProgress < 0 || root.sunProgress > 1)
+              readonly property real padX: Style.space(8)
+              readonly property real horizonY: height - Style.space(4)
+              readonly property real peakY: Math.max(Style.space(9), height * .28)
+              readonly property real ctrlY: Model.sunArcControlY(horizonY, peakY)
+              readonly property real ctrlX1: padX + (width - padX * 2) * .25
+              readonly property real ctrlX2: padX + (width - padX * 2) * .75
 
               Canvas {
                 id: sunCanvas
@@ -590,13 +665,13 @@ Item {
                   ctx.strokeStyle = Util.alpha(Commons.Color.accent, .45)
                   ctx.lineWidth = 1.5
                   ctx.beginPath()
-                  ctx.moveTo(5, height - 5)
-                  ctx.bezierCurveTo(width * .25, -height * .45, width * .75, -height * .45, width - 5, height - 5)
+                  ctx.moveTo(sky.padX, sky.horizonY)
+                  ctx.bezierCurveTo(sky.ctrlX1, sky.ctrlY, sky.ctrlX2, sky.ctrlY, width - sky.padX, sky.horizonY)
                   ctx.stroke()
-                  ctx.strokeStyle = Util.alpha(Commons.Color.foreground, .12)
+                  ctx.strokeStyle = Util.alpha(view.ink, .12)
                   ctx.beginPath()
-                  ctx.moveTo(0, height - 5)
-                  ctx.lineTo(width, height - 5)
+                  ctx.moveTo(0, sky.horizonY)
+                  ctx.lineTo(width, sky.horizonY)
                   ctx.stroke()
                 }
                 Connections {
@@ -604,29 +679,41 @@ Item {
                   function onAccentChanged() { sunCanvas.requestPaint() }
                   function onForegroundChanged() { sunCanvas.requestPaint() }
                 }
+                Connections {
+                  target: Commons.Color.popups
+                  function onTextChanged() { sunCanvas.requestPaint() }
+                }
               }
               WeatherText {
-                x: Math.max(0, Math.min(sky.width - width, Model.bezier(5, sky.width * .25, sky.width * .75, sky.width - 5, sky.t) - width / 2))
-                y: Math.max(0, Math.min(sky.height - height, Model.bezier(sky.height - 5, -sky.height * .45, -sky.height * .45, sky.height - 5, sky.t) - height / 2))
+                x: Math.max(0, Math.min(sky.width - width, Model.bezier(sky.padX, sky.ctrlX1, sky.ctrlX2, sky.width - sky.padX, sky.t) - width / 2))
+                y: Math.max(0, Math.min(sky.height - height, Model.bezier(sky.horizonY, sky.ctrlY, sky.ctrlY, sky.horizonY, sky.t) - height / 2))
                 text: root.icon(0, 1)
                 color: Commons.Color.accent
                 opacity: sky.night ? .35 : 1
-                font.pixelSize: Style.space(24)
+                font.pixelSize: Style.space(16)
+                Behavior on x { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+                Behavior on y { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
               }
             }
-            WeatherText {
+
+            Item {
               width: parent.width
-              text: "↑ " + root.clock(root.day.sunrise) + "     ↓ " + root.clock(root.day.sunset)
-              font.bold: true
-              font.pixelSize: Style.font.caption
-            }
-            WeatherText {
-              width: parent.width
-              text: root.number(root.day.daylight_duration)
-                ? Math.floor(Math.round(root.day.daylight_duration / 60) / 60) + "h " + (Math.round(root.day.daylight_duration / 60) % 60) + "m of daylight"
-                : "Sun times unavailable"
-              color: view.muted
-              font.pixelSize: Style.font.caption
+              height: Math.max(sunriseLabel.implicitHeight, sunsetLabel.implicitHeight)
+
+              WeatherText {
+                id: sunriseLabel
+                anchors.left: parent.left
+                text: "↑ " + root.clock(root.day.sunrise)
+                font.bold: true
+                font.pixelSize: Style.font.caption
+              }
+              WeatherText {
+                id: sunsetLabel
+                anchors.right: parent.right
+                text: "↓ " + root.clock(root.day.sunset)
+                font.bold: true
+                font.pixelSize: Style.font.caption
+              }
             }
           }
         }
@@ -635,31 +722,54 @@ Item {
         Rectangle {
           width: (parent.width - parent.spacing) / 2
           height: skyRow.cardHeight
-          radius: Style.space(10)
-          color: Util.alpha(Commons.Color.foreground, .04)
+          radius: Style.space(8)
+          color: Util.alpha(view.ink, .04)
 
           Column {
             id: moonColumn
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: Style.space(14)
-            spacing: Style.space(9)
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: Style.space(10)
+            anchors.rightMargin: Style.space(10)
+            spacing: Style.space(4)
 
-            WeatherText {
-              text: "MOON / TONIGHT"
-              color: view.muted
-              font.pixelSize: Style.font.caption
-              font.letterSpacing: 1.5
+            Item {
+              width: parent.width
+              height: Math.max(moonTitle.implicitHeight, moonApprox.implicitHeight)
+
+              WeatherText {
+                id: moonTitle
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                text: "MOON / TONIGHT"
+                color: view.muted
+                font.pixelSize: Style.font.caption
+                font.letterSpacing: 1.2
+              }
+              WeatherText {
+                id: moonApprox
+                anchors.left: moonTitle.right
+                anchors.leftMargin: Style.space(6)
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignRight
+                text: "Approx. cycle"
+                color: view.muted
+                font.pixelSize: Style.font.caption
+              }
             }
+
             Row {
               width: parent.width
-              spacing: Style.space(14)
+              height: Style.space(34)
+              spacing: Style.space(10)
 
               Canvas {
                 id: moonCanvas
-                width: Style.space(44)
+                width: Style.space(32)
                 height: width
+                anchors.verticalCenter: parent.verticalCenter
                 onPaint: {
                   var ctx = getContext("2d")
                   var r = width * .45, cx = width / 2, cy = height / 2
@@ -697,9 +807,15 @@ Item {
               }
               Column {
                 width: parent.width - moonCanvas.width - parent.spacing
-                spacing: Style.space(6)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(2)
 
-                WeatherText { width: parent.width; text: root.moon.name; font.bold: true }
+                WeatherText {
+                  width: parent.width
+                  text: root.moon.name
+                  font.pixelSize: Style.font.bodySmall
+                  font.bold: true
+                }
                 WeatherText {
                   width: parent.width
                   text: root.moon.illumination + "% illuminated"
@@ -708,34 +824,31 @@ Item {
                 }
               }
             }
+
             WeatherText {
               width: parent.width
               text: root.moonOutlook()
               font.pixelSize: Style.font.caption
-            }
-            WeatherText {
-              text: "Approximate lunar cycle"
-              color: view.muted
-              font.pixelSize: Style.font.caption
+              fontSizeMode: Text.HorizontalFit
+              minimumPixelSize: Math.max(8, Style.font.caption - 2)
             }
           }
         }
       }
 
       WeatherText {
+        visible: root.report.available
         width: parent.width
         wrapMode: Text.Wrap
         elide: Text.ElideNone
         font.pixelSize: Style.font.caption
-        color: root.report.stale || !root.report.available ? Commons.Color.urgent : view.muted
-        text: !root.report.available
-          ? root.report.error
-          : (root.report.stale ? "SAVED FORECAST · " : "UPDATED · ")
-            + (root.report.ageMinutes === 0 ? "just now" : root.report.ageMinutes + " min ago")
-            + "   /   Open-Meteo"
-            + (root.alerts.length ? "   /   NWS alerts" : "")
-            + (root.observed ? "   /   " + root.observedNote() : "")
-            + (root.report.error ? "   /   " + root.report.error : "")
+        color: root.report.stale ? Commons.Color.urgent : view.muted
+        text: (root.report.stale ? "SAVED FORECAST · " : "UPDATED · ")
+          + (root.report.ageMinutes === 0 ? "just now" : root.report.ageMinutes + " min ago")
+          + "  /  Open-Meteo"
+          + (root.alerts.length ? "  /  NWS alerts" : "")
+          + (root.observed ? "  /  " + root.observedNote() : "")
+          + (root.report.error ? "  /  " + root.report.error : "")
       }
     }
   }
